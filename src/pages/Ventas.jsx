@@ -1,5 +1,16 @@
 import { useMemo, useState } from 'react'
-import { CheckCircle2, Eye, ReceiptText, RefreshCw, Search, Truck, X } from 'lucide-react'
+import {
+  CheckCircle2,
+  Eye,
+  Globe,
+  ReceiptText,
+  RefreshCw,
+  Search,
+  Store,
+  Truck,
+  X,
+  XCircle,
+} from 'lucide-react'
 import { METODOS_PAGO } from '../data/seed'
 import { useStore } from '../store/StoreContext'
 import { fechaHora, money, mismoDia } from '../utils/format'
@@ -7,32 +18,32 @@ import { PagoBadge } from '../components/Badges'
 import TicketModal from '../components/TicketModal'
 
 const ETAPAS_ENVIO = {
+  0: 'Cancelado',
   1: 'Registrado',
-  2: 'Pago OK',
+  2: 'Pago aprobado',
   3: 'Preparando',
   4: 'En camino',
   5: 'Entregado',
 }
 
 export default function Ventas() {
-  const { ventas, currentUser, actualizarEstadoPedido, sincronizarConApi } = useStore()
+  const { ventas, actualizarEstadoPedido, sincronizarConApi } = useStore()
+  const [origen, setOrigen] = useState('todos') // todos | online | pos
   const [busqueda, setBusqueda] = useState('')
   const [metodo, setMetodo] = useState('todos')
   const [periodo, setPeriodo] = useState('todos')
   const [ticketAbierto, setTicketAbierto] = useState(null)
   const [syncing, setSyncing] = useState(false)
 
-  const esVendedor = currentUser.rol === 'vendedor' || currentUser.rol === 'seller'
-  const base = useMemo(
-    () => (esVendedor ? ventas.filter((v) => v.sellerId === currentUser.id) : ventas),
-    [ventas, esVendedor, currentUser.id],
-  )
-
+  // Todos los roles del dashboard pueden ver pedidos online (para aprobar/seguir/cancelar) y ventas POS
   const filtradas = useMemo(() => {
     const texto = busqueda.trim().toLowerCase()
     const ahora = new Date()
     const hace7 = new Date(ahora.getTime() - 7 * 24 * 3600 * 1000)
-    return base.filter((v) => {
+
+    return ventas.filter((v) => {
+      const src = v.orderSource || (v.fromApi ? 'online' : 'pos')
+      if (origen !== 'todos' && src !== origen) return false
       if (metodo !== 'todos' && v.metodoPago !== metodo) return false
       const f = new Date(v.fecha)
       if (periodo === 'hoy' && !mismoDia(f, ahora)) return false
@@ -40,15 +51,19 @@ export default function Ventas() {
       if (!texto) return true
       return (
         v.folio.toLowerCase().includes(texto) ||
-        v.sellerName.toLowerCase().includes(texto) ||
+        (v.sellerName || '').toLowerCase().includes(texto) ||
         (v.paymentReference || '').toLowerCase().includes(texto) ||
         v.items.some((it) => it.nombre.toLowerCase().includes(texto))
       )
     })
-  }, [base, busqueda, metodo, periodo])
+  }, [ventas, origen, busqueda, metodo, periodo])
 
-  const total = filtradas.reduce((s, v) => s + v.total, 0)
-  const promedio = filtradas.length ? total / filtradas.length : 0
+  const activas = filtradas.filter((v) => v.status !== 'cancelled')
+  const total = activas.reduce((s, v) => s + v.total, 0)
+  const promedio = activas.length ? total / activas.length : 0
+  const pendientesCount = ventas.filter(
+    (v) => v.status !== 'cancelled' && v.paymentStatus !== 'paid' && v.fromApi,
+  ).length
 
   const handleSync = async () => {
     setSyncing(true)
@@ -56,37 +71,50 @@ export default function Ventas() {
     setSyncing(false)
   }
 
+  const handleCancelar = (v) => {
+    if (!window.confirm(`¿Cancelar el pedido ${v.folio}? El stock volverá automáticamente al inventario.`)) {
+      return
+    }
+    actualizarEstadoPedido(v, {
+      status: 'cancelled',
+      paymentStatus: 'cancelled',
+      deliveryStage: 0,
+    })
+  }
+
   return (
     <div className="page-stack">
-      <div className="mini-stats">
-        <div className="mini-stat">
-          <span>Facturado</span>
-          <strong>{money(total)}</strong>
-        </div>
-        <div className="mini-stat">
-          <span>Pedidos / Tickets</span>
-          <strong>{filtradas.length}</strong>
-        </div>
-        <div className="mini-stat">
-          <span>Ticket promedio</span>
-          <strong>{money(promedio)}</strong>
-        </div>
-        <div className="mini-stat mini-stat-note">
-          <span>Alcance</span>
-          <strong>{esVendedor ? 'Tus ventas' : 'Tienda Online + POS'}</strong>
-          <small>
-            {esVendedor
-              ? 'Como vendedor solo ves tus tickets.'
-              : 'Sincronizado en vivo con pagos y tracking del cliente.'}
-          </small>
-        </div>
-      </div>
-
+      {/* Tabla operativa primero — lo más importante arriba */}
       <section className="card">
-        <header className="card-head toolbar-head">
+        <div className="tabs">
+          <button
+            type="button"
+            className={`tab ${origen === 'todos' ? 'tab-active' : ''}`}
+            onClick={() => setOrigen('todos')}
+          >
+            Todos <span className="tab-count">{ventas.length}</span>
+          </button>
+          <button
+            type="button"
+            className={`tab ${origen === 'online' ? 'tab-active' : ''}`}
+            onClick={() => setOrigen('online')}
+          >
+            <Globe size={15} /> Pedidos Online
+            {pendientesCount > 0 && <span className="tab-count">{pendientesCount} pend.</span>}
+          </button>
+          <button
+            type="button"
+            className={`tab ${origen === 'pos' ? 'tab-active' : ''}`}
+            onClick={() => setOrigen('pos')}
+          >
+            <Store size={15} /> Ventas POS
+          </button>
+        </div>
+
+        <header className="card-head toolbar-head" style={{ paddingTop: 14 }}>
           <div>
-            <h3>Historial de pedidos y tickets</h3>
-            <p>Confirma pagos (Yape/Plin/Transferencia) y actualiza el envío en tiempo real.</p>
+            <h3>Pedidos y ventas</h3>
+            <p>Aprueba pagos, avanza envíos o cancela pedidos (sincronizado con el cliente).</p>
           </div>
           <div className="toolbar">
             <button
@@ -96,13 +124,13 @@ export default function Ventas() {
               disabled={syncing}
             >
               <RefreshCw size={14} />
-              {syncing ? 'Sincronizando...' : 'Actualizar'}
+              {syncing ? 'Actualizando...' : 'Actualizar'}
             </button>
             <div className="search-box search-sm">
               <Search size={16} />
               <input
                 type="text"
-                placeholder="Folio, cliente, ref o producto…"
+                placeholder="Orden, cliente, vendedor, ref…"
                 value={busqueda}
                 onChange={(e) => setBusqueda(e.target.value)}
               />
@@ -115,7 +143,7 @@ export default function Ventas() {
             <select value={periodo} onChange={(e) => setPeriodo(e.target.value)}>
               <option value="hoy">Hoy</option>
               <option value="7d">Últimos 7 días</option>
-              <option value="todos">Todo el historial</option>
+              <option value="todos">Todo</option>
             </select>
             <select value={metodo} onChange={(e) => setMetodo(e.target.value)}>
               <option value="todos">Todos los pagos</option>
@@ -131,17 +159,17 @@ export default function Ventas() {
         {filtradas.length === 0 ? (
           <div className="empty-state">
             <ReceiptText size={32} />
-            <h3>No hay tickets con esos filtros</h3>
-            <p>Cambia el periodo, el método de pago o la búsqueda.</p>
+            <h3>No hay operaciones con esos filtros</h3>
+            <p>Prueba cambiando de pestaña, periodo o método de pago.</p>
           </div>
         ) : (
           <div className="table-wrap table-scroll">
             <table className="table">
               <thead>
                 <tr>
-                  <th>Folio / Orden</th>
+                  <th>Orden / Canal</th>
                   <th>Fecha</th>
-                  <th>Cliente / Vendedor</th>
+                  <th>Cliente / Atendió</th>
                   <th>Artículos</th>
                   <th>Pago</th>
                   <th className="num">Total</th>
@@ -151,12 +179,28 @@ export default function Ventas() {
               </thead>
               <tbody>
                 {filtradas.map((v) => {
-                  const pagado = v.paymentStatus === 'paid' || v.status === 'completed' || !v.fromApi
-                  const etapa = Number(v.deliveryStage) || (pagado ? 5 : 1)
+                  const src = v.orderSource || (v.fromApi ? 'online' : 'pos')
+                  const cancelado = v.status === 'cancelled'
+                  const pagado =
+                    !cancelado &&
+                    (v.paymentStatus === 'paid' || v.status === 'completed' || src === 'pos')
+                  const etapa = cancelado ? 0 : (Number(v.deliveryStage) || (pagado ? 5 : 1))
+
                   return (
-                    <tr key={v.id} onClick={() => setTicketAbierto(v)} className="row-click">
+                    <tr
+                      key={v.id}
+                      onClick={() => setTicketAbierto(v)}
+                      className={`row-click ${cancelado ? 'row-inactive' : ''}`}
+                    >
                       <td className="mono strong">
-                        {v.folio}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span>{v.folio}</span>
+                          <span
+                            className={`badge badge-sm ${src === 'online' ? 'badge-sky' : 'badge-slate'}`}
+                          >
+                            {src === 'online' ? 'Online' : 'POS'}
+                          </span>
+                        </div>
                         {v.paymentReference && (
                           <div className="muted" style={{ fontSize: 11 }}>
                             Ref: {v.paymentReference}
@@ -174,29 +218,36 @@ export default function Ventas() {
                       </td>
                       <td className="muted">
                         {v.items.reduce((s, it) => s + it.qty, 0)} pzas ·{' '}
-                        {v.items.length} producto{v.items.length === 1 ? '' : 's'}
+                        {v.items.length} prod.
                       </td>
                       <td>
                         <PagoBadge metodo={v.metodoPago} />
                       </td>
                       <td className="num strong">{money(v.total)}</td>
                       <td>
-                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                          <span className={`badge badge-sm ${pagado ? 'badge-emerald' : 'badge-amber'}`}>
-                            <span className="badge-dot" /> {pagado ? 'Pagado' : 'Por verificar'}
-                          </span>
-                          <span className="badge badge-sky badge-sm">
-                            {ETAPAS_ENVIO[etapa] || `Etapa ${etapa}`}
-                          </span>
-                        </div>
+                        {cancelado ? (
+                          <span className="badge badge-rose badge-sm">Cancelado</span>
+                        ) : (
+                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                            <span
+                              className={`badge badge-sm ${pagado ? 'badge-emerald' : 'badge-amber'}`}
+                            >
+                              <span className="badge-dot" />{' '}
+                              {pagado ? 'Aprobado' : 'Por aprobar'}
+                            </span>
+                            <span className="badge badge-sky badge-sm">
+                              {ETAPAS_ENVIO[etapa] || `Etapa ${etapa}`}
+                            </span>
+                          </div>
+                        )}
                       </td>
                       <td className="num" onClick={(e) => e.stopPropagation()}>
-                        <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                          {!pagado && (
+                        <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          {!cancelado && !pagado && (
                             <button
                               type="button"
                               className="btn btn-primary btn-sm"
-                              title="Confirmar pago y avanzar a etapa 2"
+                              title="Aprobar pago y avanzar a etapa 2"
                               onClick={() =>
                                 actualizarEstadoPedido(v, {
                                   paymentStatus: 'paid',
@@ -204,14 +255,14 @@ export default function Ventas() {
                                 })
                               }
                             >
-                              <CheckCircle2 size={14} /> Confirmar pago
+                              <CheckCircle2 size={14} /> Aprobar
                             </button>
                           )}
-                          {pagado && etapa < 5 && (
+                          {!cancelado && pagado && etapa < 5 && (
                             <button
                               type="button"
                               className="btn btn-ghost btn-sm"
-                              title="Avanzar etapa de envío"
+                              title="Avanzar siguiente etapa de envío"
                               onClick={() =>
                                 actualizarEstadoPedido(v, {
                                   deliveryStage: etapa + 1,
@@ -219,7 +270,18 @@ export default function Ventas() {
                                 })
                               }
                             >
-                              <Truck size={14} /> Avanzar envío
+                              <Truck size={14} /> Siguiente etapa
+                            </button>
+                          )}
+                          {!cancelado && etapa < 5 && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ color: '#dc2626' }}
+                              title="Cancelar pedido y devolver stock"
+                              onClick={() => handleCancelar(v)}
+                            >
+                              <XCircle size={14} /> Cancelar
                             </button>
                           )}
                           <button
@@ -240,6 +302,26 @@ export default function Ventas() {
           </div>
         )}
       </section>
+
+      {/* Resumen compacto debajo de la tabla para no robar espacio visual arriba */}
+      <div className="mini-stats">
+        <div className="mini-stat">
+          <span>Facturado activo</span>
+          <strong>{money(total)}</strong>
+        </div>
+        <div className="mini-stat">
+          <span>Operaciones activas</span>
+          <strong>{activas.length}</strong>
+        </div>
+        <div className="mini-stat">
+          <span>Ticket promedio</span>
+          <strong>{money(promedio)}</strong>
+        </div>
+        <div className="mini-stat">
+          <span>Por aprobar</span>
+          <strong>{pendientesCount}</strong>
+        </div>
+      </div>
 
       <TicketModal venta={ticketAbierto} onClose={() => setTicketAbierto(null)} />
     </div>

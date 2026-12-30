@@ -4,19 +4,23 @@ import {
   Package,
   Pencil,
   Plus,
+  ScanBarcode,
   Search,
+  Sparkles,
   UploadCloud,
   X,
 } from 'lucide-react'
 import { EMOJIS } from '../data/seed'
 import { useStore } from '../store/StoreContext'
 import { money } from '../utils/format'
+import { generarEAN13 } from '../utils/barcode'
 import Modal from '../components/Modal'
 import { StockBadge } from '../components/Badges'
+import BarcodeScannerModal from '../components/BarcodeScannerModal'
 
 // -----------------------------------------------------------------------------
 // Formulario de Producto: Alta (POST /products) y Edición (PUT /products/:id)
-// Incluye subida de imágenes por FormData a POST /images
+// Incluye código de barras (escáner + generador EAN-13) y subida de imágenes
 // -----------------------------------------------------------------------------
 function ProductoForm({ producto, onClose }) {
   const { productos, categorias, agregarProducto, actualizarProducto, subirImagen } = useStore()
@@ -27,6 +31,7 @@ function ProductoForm({ producto, onClose }) {
       ? {
           nombre: producto.nombre,
           sku: producto.sku,
+          barcode: producto.barcode || '',
           categoria: producto.categoria,
           precio: String(producto.precio),
           costo: String(producto.costo),
@@ -40,6 +45,7 @@ function ProductoForm({ producto, onClose }) {
       : {
           nombre: '',
           sku: '',
+          barcode: '',
           categoria: categorias?.[0]?.id || 'bebidas',
           precio: '',
           costo: '',
@@ -53,6 +59,7 @@ function ProductoForm({ producto, onClose }) {
   )
   const [errores, setErrores] = useState({})
   const [subiendoImg, setSubiendoImg] = useState(false)
+  const [escaneando, setEscaneando] = useState(false)
 
   const set = (campo, valor) => {
     setForm((f) => ({ ...f, [campo]: valor }))
@@ -64,7 +71,6 @@ function ProductoForm({ producto, onClose }) {
     const file = e.target.files?.[0]
     if (!file) return
 
-    // Para producto nuevo, guardar archivo y previsualización para subirlo junto al productId tras POST /products
     if (!producto) {
       const previewUrl = URL.createObjectURL(file)
       setForm((f) => ({ ...f, imagenUrl: previewUrl, imagenArchivo: file }))
@@ -98,6 +104,17 @@ function ProductoForm({ producto, onClose }) {
     ) {
       errs.sku = 'Ya existe un producto con ese SKU.'
     }
+    if (
+      form.barcode.trim() &&
+      productos.some(
+        (p) =>
+          p.barcode &&
+          p.barcode.toLowerCase() === form.barcode.trim().toLowerCase() &&
+          p.id !== producto?.id,
+      )
+    ) {
+      errs.barcode = 'Ese código de barras ya pertenece a otro producto.'
+    }
     if (form.precio === '' || Number(form.precio) <= 0) errs.precio = 'Ingresa un precio válido.'
     if (form.costo === '' || Number(form.costo) < 0) errs.costo = 'Ingresa un costo válido.'
     if (form.stock === '' || Number(form.stock) < 0 || !Number.isInteger(Number(form.stock)))
@@ -115,10 +132,8 @@ function ProductoForm({ producto, onClose }) {
     }
 
     if (producto) {
-      // Edición por ID: PUT /products/:id
       await actualizarProducto(producto.id, form)
     } else {
-      // Alta de producto: POST /products
       await agregarProducto(form)
     }
     onClose()
@@ -130,11 +145,12 @@ function ProductoForm({ producto, onClose }) {
       : 0
 
   return (
+    <>
     <Modal
       titulo={producto ? 'Editar producto' : 'Nuevo producto'}
       subtitulo={producto ? `${producto.sku} · ${producto.nombre}` : 'Agrega un artículo al catálogo comercial'}
       onClose={onClose}
-      ancho={620}
+      ancho={640}
     >
       <form className="form-stack" onSubmit={enviar}>
         <div className="form-grid">
@@ -159,6 +175,36 @@ function ProductoForm({ producto, onClose }) {
               placeholder="Descripción breve para la tienda online"
             />
           </label>
+
+          {/* Código de barras con escáner y generador EAN-13 */}
+          <div className={`field field-full ${errores.barcode ? 'field-invalid' : ''}`}>
+            <span>Código de barras (EAN-13 / UPC / Code128)</span>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                value={form.barcode}
+                onChange={(e) => set('barcode', e.target.value)}
+                placeholder="Ej. 7750000000021 (escanéalo o genéralo)"
+                style={{ flex: 1, minWidth: 180 }}
+              />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setEscaneando(true)}
+              >
+                <ScanBarcode size={14} /> Escanear
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => set('barcode', generarEAN13())}
+                title="Generar código EAN-13 interno"
+              >
+                <Sparkles size={14} /> Generar
+              </button>
+            </div>
+            {errores.barcode && <small className="field-error">{errores.barcode}</small>}
+          </div>
 
           <label className={`field ${errores.sku ? 'field-invalid' : ''}`}>
             <span>SKU</span>
@@ -360,11 +406,20 @@ function ProductoForm({ producto, onClose }) {
             Cancelar
           </button>
           <button type="submit" className="btn btn-primary">
-            {producto ? 'Guardar cambios (PUT)' : 'Crear producto (POST)'}
+            {producto ? 'Guardar cambios' : 'Crear producto'}
           </button>
         </div>
       </form>
     </Modal>
+    {escaneando && (
+      <BarcodeScannerModal
+        titulo="Escanear código de barras"
+        subtitulo="Asigna automáticamente el código escaneado al producto."
+        onDetect={(code) => set('barcode', code)}
+        onClose={() => setEscaneando(false)}
+      />
+    )}
+    </>
   )
 }
 
@@ -372,20 +427,36 @@ function ProductoForm({ producto, onClose }) {
 // Componente de Catálogo de Productos
 // -----------------------------------------------------------------------------
 export default function Productos() {
-  const { productos, categorias, alternarProducto } = useStore()
+  const { productos, categorias, alternarProducto, buscarProductoPorCodigo, notificar } = useStore()
   const [busqueda, setBusqueda] = useState('')
   const [categoria, setCategoria] = useState('todas')
   const [editando, setEditando] = useState(null)
   const [creando, setCreando] = useState(false)
+  const [escaneandoCatalogo, setEscaneandoCatalogo] = useState(false)
 
   const filtrados = useMemo(() => {
     const texto = busqueda.trim().toLowerCase()
     return productos.filter((p) => {
       if (categoria !== 'todas' && String(p.categoria) !== String(categoria)) return false
       if (!texto) return true
-      return p.nombre.toLowerCase().includes(texto) || p.sku.toLowerCase().includes(texto)
+      return (
+        p.nombre.toLowerCase().includes(texto) ||
+        p.sku.toLowerCase().includes(texto) ||
+        (p.barcode || '').toLowerCase().includes(texto)
+      )
     })
   }, [productos, busqueda, categoria])
+
+  const handleScanCatalogo = async (code) => {
+    const found = await buscarProductoPorCodigo(code)
+    if (found) {
+      setEditando(found)
+      notificar(`Editando: ${found.nombre}`)
+    } else {
+      setBusqueda(code)
+      notificar(`No existe producto con código ${code}. Puedes crearlo ahora.`, 'info')
+    }
+  }
 
   return (
     <div className="page-stack">
@@ -395,10 +466,19 @@ export default function Productos() {
             <h3>Catálogo de productos</h3>
             <p>{productos.length} productos · {productos.filter((p) => p.activo).length} activos</p>
           </div>
-          <button type="button" className="btn btn-primary" onClick={() => setCreando(true)}>
-            <Plus size={17} />
-            Nuevo producto (POST)
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setEscaneandoCatalogo(true)}
+            >
+              <ScanBarcode size={17} /> Escanear
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => setCreando(true)}>
+              <Plus size={17} />
+              Nuevo producto
+            </button>
+          </div>
         </header>
 
         <div className="table-toolbar">
@@ -406,7 +486,7 @@ export default function Productos() {
             <Search size={16} />
             <input
               type="text"
-              placeholder="Buscar por nombre o SKU…"
+              placeholder="Buscar por nombre, SKU o código de barras…"
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
             />
@@ -431,6 +511,7 @@ export default function Productos() {
             <thead>
               <tr>
                 <th>Producto</th>
+                <th>Código de barras</th>
                 <th>Categoría</th>
                 <th className="num">Precio</th>
                 <th className="num">Costo</th>
@@ -472,6 +553,7 @@ export default function Productos() {
                         </div>
                       </div>
                     </td>
+                    <td className="mono muted">{p.barcode || '—'}</td>
                     <td className="muted">{cat?.nombre || p.categoriaNombre || p.categoria}</td>
                     <td className="num strong">{money(p.precio)}</td>
                     <td className="num muted">{money(p.costo)}</td>
@@ -521,6 +603,14 @@ export default function Productos() {
 
       {creando && <ProductoForm onClose={() => setCreando(false)} />}
       {editando && <ProductoForm producto={editando} onClose={() => setEditando(null)} />}
+      {escaneandoCatalogo && (
+        <BarcodeScannerModal
+          titulo="Buscar producto por código de barras"
+          subtitulo="Escanea el código para abrir y editar el producto."
+          onDetect={handleScanCatalogo}
+          onClose={() => setEscaneandoCatalogo(false)}
+        />
+      )}
     </div>
   )
 }

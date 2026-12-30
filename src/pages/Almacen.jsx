@@ -11,6 +11,7 @@ import {
   Package,
   PackageSearch,
   Plus,
+  ScanBarcode,
   Search,
   Tag,
   Warehouse,
@@ -22,6 +23,7 @@ import { fechaHora, money } from '../utils/format'
 import Modal from '../components/Modal'
 import StatCard from '../components/StatCard'
 import { StockBadge } from '../components/Badges'
+import BarcodeScannerModal from '../components/BarcodeScannerModal'
 
 // -----------------------------------------------------------------------------
 // Modal de Ajuste Directo de Stock (Exclusivo Almacén / Admin)
@@ -242,15 +244,16 @@ function CategoriasModal({ onClose }) {
 // Componente Principal: Módulo de Almacén / Inventario
 // -----------------------------------------------------------------------------
 export default function Almacen() {
-  const { productos, movimientos, categorias } = useStore()
+  const { productos, movimientos, categorias, buscarProductoPorCodigo, notificar } = useStore()
   const [tab, setTab] = useState('inventario')
   const [busqueda, setBusqueda] = useState('')
   const [soloCritico, setSoloCritico] = useState(false)
   const [ajuste, setAjuste] = useState(null)
   const [catModalOpen, setCatModalOpen] = useState(false)
+  const [scannerOpen, setScannerOpen] = useState(false)
   const [movBusqueda, setMovBusqueda] = useState('')
 
-  // NUEVA FUNCIONALIDAD: Soporte para paginación (offset, perPage)
+  // Soporte para paginación (offset, perPage)
   const [perPage, setPerPage] = useState(8)
   const [offset, setOffset] = useState(0)
 
@@ -264,9 +267,24 @@ export default function Almacen() {
     return productos.filter((p) => {
       if (soloCritico && !(p.stock <= p.minStock)) return false
       if (!texto) return true
-      return p.nombre.toLowerCase().includes(texto) || p.sku.toLowerCase().includes(texto)
+      return (
+        p.nombre.toLowerCase().includes(texto) ||
+        p.sku.toLowerCase().includes(texto) ||
+        (p.barcode || '').toLowerCase().includes(texto)
+      )
     })
   }, [productos, busqueda, soloCritico])
+
+  const handleScanBarcode = async (code) => {
+    const found = await buscarProductoPorCodigo(code)
+    if (found) {
+      setAjuste(found)
+      notificar(`Producto encontrado: ${found.nombre}`)
+    } else {
+      handleBusqueda(code)
+      notificar(`No existe producto con código ${code}`, 'error')
+    }
+  }
 
   // Reset offset cuando cambia la búsqueda o filtro
   const handleBusqueda = (val) => {
@@ -305,38 +323,7 @@ export default function Almacen() {
 
   return (
     <div className="page-stack">
-      {/* Tarjetas KPI de Estado de Inventario */}
-      <div className="kpi-grid">
-        <StatCard
-          icono={Boxes}
-          etiqueta="SKUs activos"
-          valor={activos.length}
-          detalle={`${productos.length - activos.length} desactivados`}
-          tono="indigo"
-        />
-        <StatCard
-          icono={Package}
-          etiqueta="Unidades en stock"
-          valor={unidades.toLocaleString('es-MX')}
-          detalle="Suma de todas las existencias"
-          tono="emerald"
-        />
-        <StatCard
-          icono={CircleDollarSign}
-          etiqueta="Valor del inventario"
-          valor={money(valor)}
-          detalle="Valorizado a costo de compra"
-          tono="sky"
-        />
-        <StatCard
-          icono={AlertTriangle}
-          etiqueta="Requieren reposición"
-          valor={criticos.length}
-          detalle={criticos.length ? `${criticos.filter((p) => p.stock === 0).length} agotados` : 'Sin alertas'}
-          tono="amber"
-        />
-      </div>
-
+      {/* Inventario primero para máxima agilidad operativa */}
       <section className="card">
         <div className="tabs">
           <button
@@ -359,14 +346,19 @@ export default function Almacen() {
         {tab === 'inventario' ? (
           <>
             <div className="table-toolbar" style={{ justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                 <div className="search-box search-sm">
                   <Search size={16} />
                   <input
                     type="text"
-                    placeholder="Buscar producto o SKU…"
+                    placeholder="Producto, SKU o código de barras…"
                     value={busqueda}
                     onChange={(e) => handleBusqueda(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && busqueda.trim()) {
+                        handleScanBarcode(busqueda.trim())
+                      }
+                    }}
                   />
                   {busqueda && (
                     <button type="button" className="icon-button" onClick={() => handleBusqueda('')}>
@@ -374,6 +366,13 @@ export default function Almacen() {
                     </button>
                   )}
                 </div>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => setScannerOpen(true)}
+                >
+                  <ScanBarcode size={15} /> Escanear código
+                </button>
                 <label className="check-toggle">
                   <input
                     type="checkbox"
@@ -384,13 +383,12 @@ export default function Almacen() {
                 </label>
               </div>
 
-              {/* Botón para abrir modal de gestión de categorías (POST /categories) */}
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
                 onClick={() => setCatModalOpen(true)}
               >
-                <FolderPlus size={15} /> Gestionar categorías
+                <FolderPlus size={15} /> Categorías
               </button>
             </div>
 
@@ -602,11 +600,53 @@ export default function Almacen() {
         )}
       </section>
 
+      {/* Resumen KPI debajo de la tabla para priorizar la operación */}
+      <div className="kpi-grid">
+        <StatCard
+          icono={Boxes}
+          etiqueta="SKUs activos"
+          valor={activos.length}
+          detalle={`${productos.length - activos.length} desactivados`}
+          tono="indigo"
+        />
+        <StatCard
+          icono={Package}
+          etiqueta="Unidades en stock"
+          valor={unidades.toLocaleString('es-PE')}
+          detalle="Suma de existencias"
+          tono="emerald"
+        />
+        <StatCard
+          icono={CircleDollarSign}
+          etiqueta="Valor inventario"
+          valor={money(valor)}
+          detalle="A costo de compra"
+          tono="sky"
+        />
+        <StatCard
+          icono={AlertTriangle}
+          etiqueta="Stock crítico"
+          valor={criticos.length}
+          detalle={criticos.length ? `${criticos.filter((p) => p.stock === 0).length} agotados` : 'Sin alertas'}
+          tono="amber"
+        />
+      </div>
+
       {/* Modal de ajuste de stock para almacén */}
       {ajuste && <AjusteModal producto={ajuste} onClose={() => setAjuste(null)} />}
 
       {/* Modal de gestión de categorías */}
       {catModalOpen && <CategoriasModal onClose={() => setCatModalOpen(false)} />}
+
+      {/* Escáner de código de barras para ajuste rápido de stock */}
+      {scannerOpen && (
+        <BarcodeScannerModal
+          titulo="Escanear producto en almacén"
+          subtitulo="Al detectar el código se abrirá el ajuste de stock automáticamente."
+          onDetect={handleScanBarcode}
+          onClose={() => setScannerOpen(false)}
+        />
+      )}
     </div>
   )
 }

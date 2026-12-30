@@ -118,6 +118,7 @@ export function StoreProvider({ children }) {
               id: p.id !== undefined ? String(p.id) : `p-${idx}`,
               nombre: p.title || p.nombre || `Producto ${idx + 1}`,
               sku: p.sku || `PRD-${String(p.id || idx).padStart(3, '0')}`,
+              barcode: p.barcode || '',
               categoria: catId,
               categoriaNombre: catNombre,
               precio,
@@ -193,6 +194,7 @@ export function StoreProvider({ children }) {
             const customerName = row.user
               ? `${row.user.firstName || ''} ${row.user.lastName || ''}`.trim() || row.user.email
               : 'Cliente Online'
+            const orderSource = row.orderSource || (row.shippingAddress?.includes('POS') ? 'pos' : 'online')
             const prodTitle = row.product?.title || `Producto #${row.productId}`
             const unitPrice = Number(row.product?.price ?? (Number(row.totalPrice) / Math.max(1, Number(row.quantity) || 1)))
             const qty = Math.max(1, Number(row.quantity) || 1)
@@ -205,8 +207,10 @@ export function StoreProvider({ children }) {
                 folio,
                 fecha: row.createdAt || new Date().toISOString(),
                 sellerId: String(row.userId || 'online'),
-                sellerName: customerName,
+                sellerName: orderSource === 'pos' ? (row.sellerName || customerName) : customerName,
+                customerName,
                 customerEmail: row.user?.email || '',
+                orderSource,
                 items: [],
                 subtotal: 0,
                 impuesto: 0,
@@ -215,7 +219,7 @@ export function StoreProvider({ children }) {
                 paymentReference: row.paymentReference || '',
                 paymentStatus: row.paymentStatus || (row.status === 'completed' ? 'paid' : 'pending_verification'),
                 status: row.status || 'pending',
-                deliveryStage: Number(row.deliveryStage) || 1,
+                deliveryStage: row.status === 'cancelled' ? 0 : (Number(row.deliveryStage) || 1),
                 shippingAddress: row.shippingAddress || 'Recojo en tienda',
                 recibido: 0,
                 cambio: 0,
@@ -448,18 +452,23 @@ export function StoreProvider({ children }) {
     let nuevoId = 'p' + Date.now()
     let imgSubidaUrl = datos.imagenUrl || null
 
-    // Intentar POST /products en backend https://backend-ecommerce-6e8l.onrender.com
+    // Intentar POST /products en backend
+    let barcodeFinal = datos.barcode ? datos.barcode.trim() : ''
     try {
       const respProd = await productsApi.create({
         title: datos.nombre.trim(),
         price: Number(datos.precio),
         stock: Number(datos.stock) || 0,
         description: datos.description || datos.nombre.trim(),
+        barcode: barcodeFinal || undefined,
         categoryId: Number(datos.categoria) || 1,
       })
 
       if (respProd?.id) {
         nuevoId = String(respProd.id)
+      }
+      if (respProd?.barcode) {
+        barcodeFinal = respProd.barcode
       }
 
       // Si hay archivo de imagen, subirlo a POST /images vinculándolo a nuevoId
@@ -482,6 +491,7 @@ export function StoreProvider({ children }) {
       id: nuevoId,
       nombre: datos.nombre.trim(),
       sku: datos.sku ? datos.sku.trim().toUpperCase() : `PRD-${nuevoId}`,
+      barcode: barcodeFinal,
       categoria: String(datos.categoria),
       categoriaNombre: catObj?.nombre || 'General',
       precio: Number(datos.precio),
@@ -520,6 +530,7 @@ export function StoreProvider({ children }) {
 
   const actualizarProducto = async (id, datos) => {
     let imgSubidaUrl = datos.imagenUrl
+    const barcodeLimpio = datos.barcode !== undefined ? datos.barcode.trim() : undefined
 
     // Intentar PUT /products/:id en backend
     try {
@@ -528,6 +539,7 @@ export function StoreProvider({ children }) {
         price: Number(datos.precio),
         stock: Number(datos.stock),
         description: datos.description || datos.nombre.trim(),
+        ...(barcodeLimpio !== undefined ? { barcode: barcodeLimpio || null } : {}),
         categoryId: Number(datos.categoria) || 1,
       })
 
@@ -552,6 +564,7 @@ export function StoreProvider({ children }) {
         ...anterior,
         nombre: datos.nombre.trim(),
         sku: datos.sku ? datos.sku.trim().toUpperCase() : anterior.sku,
+        barcode: barcodeLimpio !== undefined ? barcodeLimpio : anterior.barcode,
         categoria: String(datos.categoria),
         precio: Number(datos.precio),
         costo: Number(datos.costo) || anterior.costo,
@@ -691,6 +704,10 @@ export function StoreProvider({ children }) {
       fecha: new Date().toISOString(),
       sellerId: currentUser.id,
       sellerName: currentUser.nombre,
+      orderSource: 'pos',
+      paymentStatus: 'paid',
+      status: 'completed',
+      deliveryStage: 5,
       items: detalle,
       subtotal,
       impuesto,
@@ -700,12 +717,13 @@ export function StoreProvider({ children }) {
       cambio: redondear(Math.max(0, pagado - total)),
     }
 
-    // Intentar POST /purchases y POST /purchaseItems en backend
+    // Intentar POST /purchases en backend
     try {
       await purchasesApi.create({
         folio: venta.folio,
         total: venta.total,
         paymentMethod: venta.metodoPago,
+        sellerName: currentUser.nombre,
         items: detalle.map((it) => ({
           productId: it.productId,
           quantity: it.qty,
@@ -728,7 +746,7 @@ export function StoreProvider({ children }) {
         productName: it.nombre,
         tipo: 'salida',
         cantidad: it.qty,
-        motivo: `Venta ${folio}`,
+        motivo: `Venta ${folio} (${metodoPago})`,
         userName: currentUser.nombre,
       }))
       return {
@@ -740,7 +758,7 @@ export function StoreProvider({ children }) {
       }
     })
 
-    notificar(`Ticket ${folio} generado correctamente`)
+    notificar(`Ticket ${folio} cobrado (${metodoPago})`)
     return venta
   }
 
@@ -816,8 +834,10 @@ export function StoreProvider({ children }) {
 
   const actualizarEstadoPedido = async (venta, cambios) => {
     if (!venta) return
-    const nextPaymentStatus = cambios.paymentStatus ?? venta.paymentStatus ?? 'pending_verification'
-    const nextStage = cambios.deliveryStage ?? venta.deliveryStage ?? 1
+    const isCancelling = cambios.status === 'cancelled'
+    const nextPaymentStatus =
+      cambios.paymentStatus ?? (isCancelling ? 'cancelled' : venta.paymentStatus ?? 'pending_verification')
+    const nextStage = isCancelling ? 0 : (cambios.deliveryStage ?? venta.deliveryStage ?? 1)
     const nextStatus = cambios.status ?? (nextStage >= 5 ? 'completed' : venta.status || 'pending')
 
     const currentToken = getAuthToken()
@@ -835,20 +855,63 @@ export function StoreProvider({ children }) {
       }
     }
 
-    setEstado((prev) => ({
-      ...prev,
-      sales: prev.sales.map((s) =>
-        s.id === venta.id
-          ? {
-              ...s,
-              status: nextStatus,
-              paymentStatus: nextPaymentStatus,
-              deliveryStage: nextStage,
-            }
-          : s,
-      ),
-    }))
-    notificar(`Pedido ${venta.folio} actualizado`)
+    setEstado((prev) => {
+      const shouldRestoreStock = isCancelling && venta.status !== 'cancelled'
+      const products = shouldRestoreStock
+        ? prev.products.map((p) => {
+            const it = venta.items?.find((d) => String(d.productId) === String(p.id))
+            return it ? { ...p, stock: p.stock + (Number(it.qty) || 1) } : p
+          })
+        : prev.products
+
+      return {
+        ...prev,
+        products,
+        sales: prev.sales.map((s) =>
+          s.id === venta.id
+            ? {
+                ...s,
+                status: nextStatus,
+                paymentStatus: nextPaymentStatus,
+                deliveryStage: nextStage,
+              }
+            : s,
+        ),
+      }
+    })
+
+    notificar(
+      isCancelling
+        ? `Pedido ${venta.folio} cancelado y stock restaurado`
+        : `Pedido ${venta.folio} actualizado`,
+      isCancelling ? 'info' : 'success',
+    )
+  }
+
+  // Búsqueda instantánea por código de barras o SKU (local + fallback API)
+  const buscarProductoPorCodigo = async (codigo) => {
+    const clean = String(codigo || '').trim()
+    if (!clean) return null
+    const lower = clean.toLowerCase()
+
+    const local = estado.products.find(
+      (p) =>
+        (p.barcode && String(p.barcode).trim().toLowerCase() === lower) ||
+        (p.sku && String(p.sku).trim().toLowerCase() === lower) ||
+        String(p.id) === clean,
+    )
+    if (local) return local
+
+    try {
+      const p = await productsApi.getByBarcode(clean)
+      if (p?.id) {
+        const mapped = estado.products.find((x) => String(x.id) === String(p.id))
+        if (mapped) return mapped
+      }
+    } catch {
+      /* no encontrado */
+    }
+    return null
   }
 
   const value = {
@@ -872,6 +935,7 @@ export function StoreProvider({ children }) {
     ajustarStock,
     crearVenta,
     actualizarEstadoPedido,
+    buscarProductoPorCodigo,
     agregarCategoria,
     subirImagen,
     agregarUsuario,

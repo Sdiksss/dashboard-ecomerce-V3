@@ -226,6 +226,13 @@ export const productsApi = {
   },
 
   /**
+   * GET /products/barcode/:code
+   */
+  async getByBarcode(code) {
+    return request(`/products/barcode/${encodeURIComponent(code)}`)
+  },
+
+  /**
    * POST /products
    */
   async create(productData) {
