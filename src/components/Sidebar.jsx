@@ -5,6 +5,7 @@ import {
   Receipt,
   Warehouse,
   Package,
+  Megaphone,
   Users,
   LogOut,
   Store,
@@ -29,6 +30,7 @@ const NAV = [
     items: [
       { id: 'almacen', nombre: 'Almacén', icono: Warehouse },
       { id: 'productos', nombre: 'Productos', icono: Package },
+      { id: 'promociones', nombre: 'Promociones', icono: Megaphone },
       { id: 'usuarios', nombre: 'Usuarios', icono: Users },
     ],
   },

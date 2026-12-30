@@ -21,7 +21,7 @@ export const ROLES = {
     nombre: 'Administrador',
     descripcion: 'Acceso total al sistema',
     color: 'violet',
-    paginas: ['pos', 'ventas', 'almacen', 'productos', 'usuarios'],
+    paginas: ['pos', 'ventas', 'almacen', 'productos', 'promociones', 'usuarios'],
   },
   vendedor: {
     id: 'vendedor',
@@ -43,7 +43,7 @@ export const ROLES = {
     nombre: 'Almacén',
     descripcion: 'Inventario y movimientos',
     color: 'amber',
-    paginas: ['pos', 'ventas', 'almacen', 'productos'],
+    paginas: ['pos', 'ventas', 'almacen', 'productos', 'promociones'],
   },
   // alias API: 'warehouse' mapea a almacen
   warehouse: {
@@ -51,7 +51,7 @@ export const ROLES = {
     nombre: 'Almacén',
     descripcion: 'Inventario y movimientos',
     color: 'amber',
-    paginas: ['pos', 'ventas', 'almacen', 'productos'],
+    paginas: ['pos', 'ventas', 'almacen', 'productos', 'promociones'],
   },
   // fallback para cuentas con rol estándar 'user'
   user: {

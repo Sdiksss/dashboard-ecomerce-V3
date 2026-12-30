@@ -434,6 +434,32 @@ export const purchasesApi = {
   },
 }
 
+// -----------------------------------------------------------------------------
+// 6. PROMOCIONES (Banners del slider principal de la tienda)
+// -----------------------------------------------------------------------------
+export const promotionsApi = {
+  async getAll() {
+    return request('/promotions?all=true')
+  },
+  async create(data) {
+    return request('/promotions', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+  },
+  async update(id, data) {
+    return request(`/promotions/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    })
+  },
+  async delete(id) {
+    return request(`/promotions/${id}`, {
+      method: 'DELETE',
+    })
+  },
+}
+
 export default {
   auth: authApi,
   users: usersApi,
@@ -442,4 +468,5 @@ export default {
   images: imagesApi,
   cart: cartApi,
   purchases: purchasesApi,
+  promotions: promotionsApi,
 }

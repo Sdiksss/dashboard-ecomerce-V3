@@ -7,6 +7,7 @@ import POS from './pages/POS'
 import Ventas from './pages/Ventas'
 import Almacen from './pages/Almacen'
 import Productos from './pages/Productos'
+import Promociones from './pages/Promociones'
 import Usuarios from './pages/Usuarios'
 import Sidebar from './components/Sidebar'
 import Topbar from './components/Topbar'
@@ -37,6 +38,11 @@ const PAGINAS = {
     titulo: 'Productos',
     subtitulo: 'Catálogo, precios y disponibilidad',
     componente: Productos,
+  },
+  promociones: {
+    titulo: 'Promociones',
+    subtitulo: 'Banners promocionales del slider de la tienda online',
+    componente: Promociones,
   },
   usuarios: {
     titulo: 'Usuarios',
