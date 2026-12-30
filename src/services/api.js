@@ -382,10 +382,10 @@ export const cartApi = {
 
 export const purchasesApi = {
   /**
-   * GET /purchases
+   * GET /purchaseItems?all=true
    */
-  async getAll() {
-    return request('/purchases')
+  async getAll({ all = true } = {}) {
+    return request(`/purchaseItems${all ? '?all=true' : ''}`)
   },
 
   /**
@@ -413,6 +413,16 @@ export const purchasesApi = {
     return request('/purchaseItems', {
       method: 'POST',
       body: JSON.stringify(itemData),
+    })
+  },
+
+  /**
+   * PUT /purchaseItems/:id (actualiza estado de pago y etapa de envío)
+   */
+  async updateItem(id, data) {
+    return request(`/purchaseItems/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
     })
   },
 }

@@ -175,20 +175,118 @@ export function StoreProvider({ children }) {
         }
       }
 
-      if (nuevosProductos || nuevasCategorias) {
+      let nuevasVentas = null
+      let nuevosUsuarios = null
+      const activeToken = getAuthToken()
+      const isRealApiSession = Boolean(activeToken && !activeToken.startsWith('mock_bearer_'))
+
+      if (isRealApiSession) {
+        const [salesRes, usersRes] = await Promise.allSettled([
+          purchasesApi.getAll({ all: true }),
+          usersApi.getAll(),
+        ])
+
+        if (salesRes.status === 'fulfilled' && Array.isArray(salesRes.value) && salesRes.value.length > 0) {
+          const grouped = new Map()
+          for (const row of salesRes.value) {
+            const folio = row.orderCode || `ORD-${String(row.id).padStart(6, '0')}`
+            const customerName = row.user
+              ? `${row.user.firstName || ''} ${row.user.lastName || ''}`.trim() || row.user.email
+              : 'Cliente Online'
+            const prodTitle = row.product?.title || `Producto #${row.productId}`
+            const unitPrice = Number(row.product?.price ?? (Number(row.totalPrice) / Math.max(1, Number(row.quantity) || 1)))
+            const qty = Math.max(1, Number(row.quantity) || 1)
+            const importe = redondear(Number(row.totalPrice) || unitPrice * qty)
+
+            if (!grouped.has(folio)) {
+              grouped.set(folio, {
+                id: `ord-${folio}`,
+                purchaseItemId: row.id,
+                folio,
+                fecha: row.createdAt || new Date().toISOString(),
+                sellerId: String(row.userId || 'online'),
+                sellerName: customerName,
+                customerEmail: row.user?.email || '',
+                items: [],
+                subtotal: 0,
+                impuesto: 0,
+                total: 0,
+                metodoPago: row.paymentMethod || 'Yape',
+                paymentReference: row.paymentReference || '',
+                paymentStatus: row.paymentStatus || (row.status === 'completed' ? 'paid' : 'pending_verification'),
+                status: row.status || 'pending',
+                deliveryStage: Number(row.deliveryStage) || 1,
+                shippingAddress: row.shippingAddress || 'Recojo en tienda',
+                recibido: 0,
+                cambio: 0,
+                fromApi: true,
+              })
+            }
+
+            const order = grouped.get(folio)
+            order.items.push({
+              productId: String(row.productId),
+              nombre: prodTitle,
+              emoji: '📦',
+              precio: unitPrice,
+              qty,
+              importe,
+            })
+            order.total = redondear(order.total + importe)
+            order.subtotal = redondear(order.total / 1.16)
+            order.impuesto = redondear(order.total - order.subtotal)
+            order.recibido = order.total
+          }
+          nuevasVentas = Array.from(grouped.values()).sort(
+            (a, b) => new Date(b.fecha) - new Date(a.fecha),
+          )
+        }
+
+        if (usersRes.status === 'fulfilled' && Array.isArray(usersRes.value) && usersRes.value.length > 0) {
+          const colores = ['#7c3aed', '#059669', '#0284c7', '#d97706', '#db2777', '#0891b2']
+          nuevosUsuarios = usersRes.value.map((u, idx) => {
+            const nombre = `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email.split('@')[0]
+            const iniciales = nombre
+              .split(' ')
+              .filter(Boolean)
+              .slice(0, 2)
+              .map((p) => p[0].toUpperCase())
+              .join('') || 'US'
+            const rolMapeado =
+              u.role === 'seller' || u.role === 'user'
+                ? 'vendedor'
+                : u.role === 'warehouse'
+                  ? 'almacen'
+                  : u.role || 'vendedor'
+            return {
+              id: String(u.id),
+              nombre,
+              email: u.email,
+              rol: ROLES[rolMapeado] ? rolMapeado : 'vendedor',
+              activo: true,
+              iniciales,
+              color: colores[idx % colores.length],
+            }
+          })
+        }
+      }
+
+      if (nuevosProductos || nuevasCategorias || nuevasVentas || nuevosUsuarios) {
         setEstado((prev) => ({
           ...prev,
           ...(nuevosProductos ? { products: nuevosProductos } : {}),
           ...(nuevasCategorias ? { categories: nuevasCategorias } : {}),
+          ...(nuevasVentas ? { sales: nuevasVentas } : {}),
+          ...(nuevosUsuarios ? { users: nuevosUsuarios } : {}),
         }))
-        console.info('Productos y categorías sincronizados con https://backend-ecommerce-6e8l.onrender.com')
+        console.info('Datos sincronizados con https://backend-ecommerce.pages.dev')
       }
     } catch (err) {
       console.warn('Conexión con base de datos remota:', err.message)
     }
   }
 
-  // Cargar datos remotos desde https://backend-ecommerce-6e8l.onrender.com al iniciar
+  // Cargar datos remotos desde https://backend-ecommerce.pages.dev al iniciar
   useEffect(() => {
     sincronizarConApi()
   }, [])
@@ -716,6 +814,43 @@ export function StoreProvider({ children }) {
     notificar(`${usuario.nombre} ${activo ? 'activado' : 'desactivado'}`, activo ? 'success' : 'info')
   }
 
+  const actualizarEstadoPedido = async (venta, cambios) => {
+    if (!venta) return
+    const nextPaymentStatus = cambios.paymentStatus ?? venta.paymentStatus ?? 'pending_verification'
+    const nextStage = cambios.deliveryStage ?? venta.deliveryStage ?? 1
+    const nextStatus = cambios.status ?? (nextStage >= 5 ? 'completed' : venta.status || 'pending')
+
+    const currentToken = getAuthToken()
+    if (venta.purchaseItemId && currentToken && !currentToken.startsWith('mock_bearer_')) {
+      try {
+        await purchasesApi.updateItem(venta.purchaseItemId, {
+          status: nextStatus,
+          paymentStatus: nextPaymentStatus,
+          deliveryStage: nextStage,
+          applyToOrder: true,
+        })
+      } catch (e) {
+        notificar(`Error actualizando pedido: ${e.message}`, 'error')
+        return
+      }
+    }
+
+    setEstado((prev) => ({
+      ...prev,
+      sales: prev.sales.map((s) =>
+        s.id === venta.id
+          ? {
+              ...s,
+              status: nextStatus,
+              paymentStatus: nextPaymentStatus,
+              deliveryStage: nextStage,
+            }
+          : s,
+      ),
+    }))
+    notificar(`Pedido ${venta.folio} actualizado`)
+  }
+
   const value = {
     productos: estado.products,
     categorias: estado.categories || CATEGORIAS,
@@ -736,6 +871,7 @@ export function StoreProvider({ children }) {
     alternarProducto,
     ajustarStock,
     crearVenta,
+    actualizarEstadoPedido,
     agregarCategoria,
     subirImagen,
     agregarUsuario,

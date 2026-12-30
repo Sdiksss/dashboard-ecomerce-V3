@@ -36,6 +36,14 @@ export function StockBadge({ stock, minStock }) {
 
 export function PagoBadge({ metodo }) {
   const clase =
-    metodo === 'Efectivo' ? 'badge-emerald' : metodo === 'Tarjeta' ? 'badge-sky' : 'badge-violet'
-  return <span className={`badge ${clase} badge-sm`}>{metodo}</span>
+    metodo === 'Efectivo'
+      ? 'badge-emerald'
+      : metodo === 'Tarjeta'
+        ? 'badge-sky'
+        : metodo === 'Yape' || metodo === 'Plin'
+          ? 'badge-violet'
+          : metodo === 'Contra Entrega'
+            ? 'badge-amber'
+            : 'badge-slate'
+  return <span className={`badge ${clase} badge-sm`}>{metodo || 'Yape'}</span>
 }

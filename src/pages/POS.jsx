@@ -8,7 +8,10 @@ import {
   Plus,
   Search,
   ShoppingCart,
+  Smartphone,
   Trash2,
+  Truck,
+  Wallet,
   X,
 } from 'lucide-react'
 import { METODOS_PAGO } from '../data/seed'
@@ -17,7 +20,14 @@ import { money, redondear } from '../utils/format'
 import TicketModal from '../components/TicketModal'
 import AjusteTicketModal from '../components/AjusteTicketModal'
 
-const ICONOS_PAGO = { Efectivo: Banknote, Tarjeta: CreditCard, Transferencia: Landmark }
+const ICONOS_PAGO = {
+  Efectivo: Banknote,
+  Yape: Smartphone,
+  Plin: Wallet,
+  Tarjeta: CreditCard,
+  Transferencia: Landmark,
+  'Contra Entrega': Truck,
+}
 
 export default function POS() {
   const { productos, categorias, currentUser, crearVenta, notificar } = useStore()

@@ -13,7 +13,7 @@ export const EMOJIS = [
   '🫒', '🥛', '🍞', '🧼', '🧻', '🧴', '🪥', '🧹', '📦', '🍬',
 ]
 
-export const METODOS_PAGO = ['Efectivo', 'Tarjeta', 'Transferencia']
+export const METODOS_PAGO = ['Efectivo', 'Yape', 'Plin', 'Tarjeta', 'Transferencia', 'Contra Entrega']
 
 export const ROLES = {
   admin: {
