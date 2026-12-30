@@ -454,6 +454,12 @@ export function StoreProvider({ children }) {
 
     // Intentar POST /products en backend
     let barcodeFinal = datos.barcode ? datos.barcode.trim() : ''
+    const specsPayload = {
+      brand: datos.brand?.trim() || null,
+      color: datos.color?.trim() || null,
+      material: datos.material?.trim() || null,
+      dimensions: datos.dimensions?.trim() || null,
+    }
     try {
       const respProd = await productsApi.create({
         title: datos.nombre.trim(),
@@ -461,6 +467,7 @@ export function StoreProvider({ children }) {
         stock: Number(datos.stock) || 0,
         description: datos.description || datos.nombre.trim(),
         barcode: barcodeFinal || undefined,
+        ...specsPayload,
         categoryId: Number(datos.categoria) || 1,
       })
 
@@ -499,6 +506,7 @@ export function StoreProvider({ children }) {
       stock: Number(datos.stock) || 0,
       minStock: Number(datos.minStock) || 3,
       description: datos.description || datos.nombre.trim(),
+      specs: specsPayload,
       emoji: datos.emoji || '📦',
       imagenUrl: imgSubidaUrl,
       activo: true,
@@ -531,6 +539,19 @@ export function StoreProvider({ children }) {
   const actualizarProducto = async (id, datos) => {
     let imgSubidaUrl = datos.imagenUrl
     const barcodeLimpio = datos.barcode !== undefined ? datos.barcode.trim() : undefined
+    const hasSpecs =
+      datos.brand !== undefined ||
+      datos.color !== undefined ||
+      datos.material !== undefined ||
+      datos.dimensions !== undefined
+    const specsPayload = hasSpecs
+      ? {
+          brand: datos.brand?.trim() || null,
+          color: datos.color?.trim() || null,
+          material: datos.material?.trim() || null,
+          dimensions: datos.dimensions?.trim() || null,
+        }
+      : {}
 
     // Intentar PUT /products/:id en backend
     try {
@@ -540,6 +561,7 @@ export function StoreProvider({ children }) {
         stock: Number(datos.stock),
         description: datos.description || datos.nombre.trim(),
         ...(barcodeLimpio !== undefined ? { barcode: barcodeLimpio || null } : {}),
+        ...specsPayload,
         categoryId: Number(datos.categoria) || 1,
       })
 
@@ -573,6 +595,7 @@ export function StoreProvider({ children }) {
         emoji: datos.emoji || anterior.emoji,
         imagenUrl: imgSubidaUrl !== undefined ? imgSubidaUrl : anterior.imagenUrl,
         description: datos.description || anterior.description,
+        specs: hasSpecs ? specsPayload : anterior.specs,
       }
       const delta = actualizado.stock - anterior.stock
       const movements = [...prev.movements]

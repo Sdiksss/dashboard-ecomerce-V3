@@ -38,6 +38,10 @@ function ProductoForm({ producto, onClose }) {
           stock: String(producto.stock),
           minStock: String(producto.minStock),
           description: producto.description || '',
+          brand: producto.specs?.brand || '',
+          color: producto.specs?.color || '',
+          material: producto.specs?.material || '',
+          dimensions: producto.specs?.dimensions || '',
           emoji: producto.emoji || '📦',
           imagenUrl: producto.imagenUrl || '',
           imagenArchivo: null,
@@ -52,6 +56,10 @@ function ProductoForm({ producto, onClose }) {
           stock: '0',
           minStock: '5',
           description: '',
+          brand: '',
+          color: '',
+          material: '',
+          dimensions: '',
           emoji: '📦',
           imagenUrl: '',
           imagenArchivo: null,
@@ -234,7 +242,7 @@ function ProductoForm({ producto, onClose }) {
           <label className={`field ${errores.precio ? 'field-invalid' : ''}`}>
             <span>Precio de venta</span>
             <div className="input-prefix">
-              <span>$</span>
+              <span>S/</span>
               <input
                 type="number"
                 min="0"
@@ -250,7 +258,7 @@ function ProductoForm({ producto, onClose }) {
           <label className={`field ${errores.costo ? 'field-invalid' : ''}`}>
             <span>Costo de compra</span>
             <div className="input-prefix">
-              <span>$</span>
+              <span>S/</span>
               <input
                 type="number"
                 min="0"
@@ -285,6 +293,47 @@ function ProductoForm({ producto, onClose }) {
               onChange={(e) => set('minStock', e.target.value)}
             />
             {errores.minStock && <small className="field-error">{errores.minStock}</small>}
+          </label>
+
+          {/* Especificaciones técnicas reales para la ficha técnica de la tienda */}
+          <label className="field">
+            <span>Marca (opcional)</span>
+            <input
+              type="text"
+              value={form.brand}
+              onChange={(e) => set('brand', e.target.value)}
+              placeholder="Ej. Sony, Bosch, Genérico"
+            />
+          </label>
+
+          <label className="field">
+            <span>Color (opcional)</span>
+            <input
+              type="text"
+              value={form.color}
+              onChange={(e) => set('color', e.target.value)}
+              placeholder="Ej. Negro, Plata"
+            />
+          </label>
+
+          <label className="field">
+            <span>Material (opcional)</span>
+            <input
+              type="text"
+              value={form.material}
+              onChange={(e) => set('material', e.target.value)}
+              placeholder="Ej. Aluminio, PCB fibra"
+            />
+          </label>
+
+          <label className="field">
+            <span>Dimensiones (opcional)</span>
+            <input
+              type="text"
+              value={form.dimensions}
+              onChange={(e) => set('dimensions', e.target.value)}
+              placeholder="Ej. 12 × 8 × 3 cm"
+            />
           </label>
 
           {/* NUEVA FUNCIONALIDAD: Zona de subida de imágenes (POST /images vía FormData) */}
