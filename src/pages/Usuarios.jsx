@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Check, Minus, ShieldCheck, UserPlus } from 'lucide-react'
-import { ROLES } from '../data/seed'
+import { ROLES, ROLES_PRINCIPALES } from '../data/seed'
 import { useStore } from '../store/StoreContext'
 import { money } from '../utils/format'
 import Avatar from '../components/Avatar'
@@ -18,7 +18,7 @@ const SECCIONES = [
 
 function UsuarioForm({ onClose }) {
   const { usuarios, agregarUsuario } = useStore()
-  const [form, setForm] = useState({ nombre: '', email: '', rol: 'vendedor' })
+  const [form, setForm] = useState({ nombre: '', email: '', password: '', rol: 'vendedor' })
   const [errores, setErrores] = useState({})
 
   const set = (campo, valor) => {
@@ -26,7 +26,7 @@ function UsuarioForm({ onClose }) {
     setErrores((e) => ({ ...e, [campo]: undefined }))
   }
 
-  const enviar = (e) => {
+  const enviar = async (e) => {
     e.preventDefault()
     const errs = {}
     if (!form.nombre.trim()) errs.nombre = 'El nombre es obligatorio.'
@@ -38,7 +38,7 @@ function UsuarioForm({ onClose }) {
       setErrores(errs)
       return
     }
-    agregarUsuario(form)
+    await agregarUsuario(form)
     onClose()
   }
 
@@ -74,9 +74,19 @@ function UsuarioForm({ onClose }) {
         </label>
 
         <label className="field">
+          <span>Contraseña inicial (para acceso API)</span>
+          <input
+            type="password"
+            value={form.password}
+            onChange={(e) => set('password', e.target.value)}
+            placeholder="Mínimo 6 caracteres (opcional en modo demo)"
+          />
+        </label>
+
+        <label className="field">
           <span>Rol</span>
           <select value={form.rol} onChange={(e) => set('rol', e.target.value)}>
-            {Object.values(ROLES).map((r) => (
+            {ROLES_PRINCIPALES.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.nombre} — {r.descripcion}
               </option>
@@ -124,6 +134,7 @@ export default function Usuarios() {
           const misVentas = ventas.filter((v) => v.sellerId === u.id)
           const totalVendido = misVentas.reduce((s, v) => s + v.total, 0)
           const esYo = u.id === currentUser.id
+          const rolInfo = ROLES[u.rol] || ROLES.vendedor
           return (
             <article key={u.id} className={`user-card ${u.activo ? '' : 'user-inactive'}`}>
               <div className="user-card-head">
@@ -173,8 +184,9 @@ export default function Usuarios() {
               <p className="user-card-scope">
                 Puede entrar a:{' '}
                 <strong>
-                  {ROLES[u.rol].paginas
+                  {rolInfo.paginas
                     .map((p) => SECCIONES.find((s) => s.id === p)?.nombre)
+                    .filter(Boolean)
                     .join(', ')}
                 </strong>
               </p>
@@ -199,7 +211,7 @@ export default function Usuarios() {
             <thead>
               <tr>
                 <th>Sección</th>
-                {Object.values(ROLES).map((r) => (
+                {ROLES_PRINCIPALES.map((r) => (
                   <th key={r.id} className="center">
                     <RolBadge rol={r.id} compact />
                   </th>
@@ -210,7 +222,7 @@ export default function Usuarios() {
               {SECCIONES.map((s) => (
                 <tr key={s.id}>
                   <td className="strong">{s.nombre}</td>
-                  {Object.values(ROLES).map((r) => (
+                  {ROLES_PRINCIPALES.map((r) => (
                     <td key={r.id} className="center">
                       {r.paginas.includes(s.id) ? (
                         <span className="perm-yes">

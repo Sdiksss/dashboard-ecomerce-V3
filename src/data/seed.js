@@ -53,7 +53,17 @@ export const ROLES = {
     color: 'amber',
     paginas: ['pos', 'ventas', 'almacen', 'productos'],
   },
+  // fallback para cuentas con rol estándar 'user'
+  user: {
+    id: 'vendedor',
+    nombre: 'Vendedor',
+    descripcion: 'Punto de venta y tickets',
+    color: 'emerald',
+    paginas: ['pos', 'ventas'],
+  },
 }
+
+export const ROLES_PRINCIPALES = [ROLES.admin, ROLES.vendedor, ROLES.almacen]
 
 const redondear = (n) => Math.round(n * 100) / 100
 

@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { CATEGORIAS, crearSeed, ROLES } from '../data/seed'
 import { redondear } from '../utils/format'
-import api, { authApi, categoriesApi, imagesApi, productsApi, purchasesApi, getAuthToken, setAuthToken, clearAuthData } from '../services/api'
+import api, { authApi, categoriesApi, imagesApi, productsApi, purchasesApi, usersApi, getAuthToken, setAuthToken, clearAuthData } from '../services/api'
 
 const StoreContext = createContext(null)
 
@@ -218,39 +218,64 @@ export function StoreProvider({ children }) {
       if (resp?.token) {
         setToken(resp.token)
       }
-      
-      const roleFromApi = resp?.role || resp?.user?.role || resp?.user?.rol || 'seller'
-      // Mapear role recibido si viene en inglés
-      const rolMapeado = roleFromApi === 'seller' ? 'vendedor' : roleFromApi === 'warehouse' ? 'almacen' : roleFromApi
 
-      // Buscar si el usuario ya existe en nuestra base local o crearlo en la sesión
-      let usuario = estado.users.find((u) => u.email.toLowerCase() === email.toLowerCase())
-      if (!usuario) {
-        usuario = {
-          id: resp?.user?.id ? String(resp.user.id) : `u-${Date.now()}`,
-          nombre: resp?.user?.nombre || resp?.user?.name || email.split('@')[0],
-          email,
-          rol: rolMapeado,
-          activo: true,
-          iniciales: email.slice(0, 2).toUpperCase(),
-          color: '#7c3aed',
-        }
-        setEstado((prev) => ({ ...prev, users: [...prev.users, usuario] }))
+      const roleFromApi = resp?.role || resp?.user?.role || resp?.user?.rol || 'seller'
+      // Mapear role recibido si viene en inglés o desde storefront
+      const rolMapeado =
+        roleFromApi === 'seller' || roleFromApi === 'user'
+          ? 'vendedor'
+          : roleFromApi === 'warehouse'
+            ? 'almacen'
+            : roleFromApi
+
+      const nombreDesdeApi =
+        resp?.user?.nombre ||
+        resp?.user?.name ||
+        [resp?.user?.firstName, resp?.user?.lastName].filter(Boolean).join(' ').trim() ||
+        email.split('@')[0]
+
+      const iniciales = nombreDesdeApi
+        .split(' ')
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((p) => p[0].toUpperCase())
+        .join('') || email.slice(0, 2).toUpperCase()
+
+      const usuario = {
+        id: resp?.user?.id ? String(resp.user.id) : `u-${Date.now()}`,
+        nombre: nombreDesdeApi,
+        email: (resp?.user?.email || email).toLowerCase(),
+        rol: ROLES[rolMapeado] ? rolMapeado : 'vendedor',
+        activo: true,
+        iniciales,
+        color: '#7c3aed',
       }
 
+      setEstado((prev) => {
+        const existe = prev.users.some(
+          (u) => u.id === usuario.id || u.email.toLowerCase() === usuario.email,
+        )
+        return {
+          ...prev,
+          users: existe
+            ? prev.users.map((u) =>
+                u.id === usuario.id || u.email.toLowerCase() === usuario.email
+                  ? { ...u, ...usuario }
+                  : u,
+              )
+            : [...prev.users, usuario],
+        }
+      })
+
       setSesionId(usuario.id)
+      sincronizarConApi()
       notificar(`Bienvenido, ${usuario.nombre}`)
       return { success: true, user: usuario }
     } catch (error) {
-      console.warn('API /users/login no disponible o credenciales inválidas. Probando modo local...', error)
-      // Fallback a login local por email
-      const usuarioLocal = estado.users.find((u) => u.email.toLowerCase() === email.toLowerCase() && u.activo)
-      if (usuarioLocal) {
-        login(usuarioLocal.id)
-        return { success: true, user: usuarioLocal }
-      }
-      notificar(error.message || 'Error al iniciar sesión', 'error')
-      return { success: false, error: error.message }
+      // No hacer fallback silencioso cuando la API rechaza explícitamente credenciales (401/403)
+      const mensaje = error?.message || 'Credenciales inválidas o error de conexión'
+      notificar(mensaje, 'error')
+      return { success: false, error: mensaje }
     }
   }
 
@@ -265,18 +290,24 @@ export function StoreProvider({ children }) {
   // Categorías (GET /categories, POST /categories)
   // ------------------------------------------------------------------
   const agregarCategoria = async ({ nombre, emoji = '📦' }) => {
-    const id = nombre.toLowerCase().trim().replace(/\s+/g, '-')
-    const nueva = { id, nombre: nombre.trim(), emoji }
+    let id = nombre.toLowerCase().trim().replace(/\s+/g, '-')
 
-    // Intentar POST /categories en backend
+    // Intentar POST /categories en backend y conservar el ID real generado
     try {
-      await categoriesApi.create({ name: nueva.nombre, emoji: nueva.emoji })
+      const respCat = await categoriesApi.create({ name: nombre.trim(), emoji })
+      if (respCat?.id !== undefined) {
+        id = String(respCat.id)
+      }
     } catch (e) {
       console.info('POST /categories ejecutado en modo local:', e.message)
     }
 
+    const nueva = { id, nombre: nombre.trim(), emoji }
+
     setEstado((prev) => {
-      const existe = (prev.categories || CATEGORIAS).some((c) => c.id === id)
+      const existe = (prev.categories || CATEGORIAS).some(
+        (c) => String(c.id) === String(id) || c.nombre.toLowerCase() === nueva.nombre.toLowerCase(),
+      )
       if (existe) return prev
       return {
         ...prev,
@@ -291,9 +322,9 @@ export function StoreProvider({ children }) {
   // ------------------------------------------------------------------
   // Imágenes (POST /images vía FormData)
   // ------------------------------------------------------------------
-  const subirImagen = async (archivoOFormData) => {
+  const subirImagen = async (archivoOFormData, extraFields = {}) => {
     try {
-      const respuesta = await imagesApi.upload(archivoOFormData)
+      const respuesta = await imagesApi.upload(archivoOFormData, extraFields)
       const url = respuesta?.imageUrl || respuesta?.url || respuesta?.data?.url
       if (url) {
         notificar('Imagen subida con éxito al servidor')
@@ -482,10 +513,20 @@ export function StoreProvider({ children }) {
       return false
     }
     const delta = tipo === 'entrada' ? qty : -qty
+    const nuevoStock = Math.max(0, producto.stock + delta)
+
+    // Sincronizar stock con backend si existe sesión real API
+    const currentToken = getAuthToken()
+    if (currentToken && !currentToken.startsWith('mock_bearer_')) {
+      productsApi
+        .update(productId, { stock: nuevoStock })
+        .catch((e) => console.info('Ajuste de stock guardado localmente:', e.message))
+    }
+
     setEstado((prev) => ({
       ...prev,
       products: prev.products.map((p) =>
-        p.id === productId ? { ...p, stock: Math.max(0, p.stock + delta) } : p,
+        p.id === productId ? { ...p, stock: nuevoStock } : p,
       ),
       movements: [
         {
@@ -608,9 +649,37 @@ export function StoreProvider({ children }) {
   // ------------------------------------------------------------------
   // Usuarios
   // ------------------------------------------------------------------
-  const agregarUsuario = (datos) => {
-    const id = 'u' + Date.now()
+  const agregarUsuario = async (datos) => {
+    let id = 'u' + Date.now()
     const nombre = datos.nombre.trim()
+    const email = datos.email.trim().toLowerCase()
+    const [firstName, ...rest] = nombre.split(' ')
+    const lastName = rest.join(' ')
+
+    const roleParaApi =
+      datos.rol === 'vendedor'
+        ? 'seller'
+        : datos.rol === 'almacen'
+          ? 'warehouse'
+          : datos.rol
+
+    const currentToken = getAuthToken()
+    if (currentToken && !currentToken.startsWith('mock_bearer_') && datos.password) {
+      try {
+        const created = await usersApi.createAdmin({
+          firstName,
+          lastName,
+          email,
+          password: datos.password,
+          gender: 'OTHER',
+          role: roleParaApi,
+        })
+        if (created?.id) id = String(created.id)
+      } catch (e) {
+        console.info('POST /users/admin guardado localmente:', e.message)
+      }
+    }
+
     const iniciales = nombre
       .split(' ')
       .filter(Boolean)
@@ -621,7 +690,7 @@ export function StoreProvider({ children }) {
     const nuevo = {
       id,
       nombre,
-      email: datos.email.trim().toLowerCase(),
+      email,
       rol: datos.rol,
       activo: true,
       iniciales,

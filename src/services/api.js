@@ -10,7 +10,8 @@
  * - Carrito y Compras: GET /carts, POST/PUT/DELETE /cartItems, GET/POST /purchases, GET/POST /purchaseItems
  */
 
-export const API_BASE_URL = 'https://backend-ecommerce-6e8l.onrender.com'
+export const API_BASE_URL =
+  import.meta.env.VITE_API_URL || 'https://backend-ecommerce-6e8l.onrender.com'
 
 const TOKEN_KEY = 'mercado_aurora_token'
 const USER_ROLE_KEY = 'mercado_aurora_role'
@@ -163,6 +164,16 @@ export const usersApi = {
    */
   async create(userData) {
     return request('/users', {
+      method: 'POST',
+      body: JSON.stringify(userData),
+    })
+  },
+
+  /**
+   * POST /users/admin (permite asignar roles cuando el solicitante es admin)
+   */
+  async createAdmin(userData) {
+    return request('/users/admin', {
       method: 'POST',
       body: JSON.stringify(userData),
     })
@@ -333,10 +344,10 @@ export const imagesApi = {
 
 export const cartApi = {
   /**
-   * GET /carts
+   * GET /cartItems
    */
   async getCarts() {
-    return request('/carts')
+    return request('/cartItems')
   },
 
   /**

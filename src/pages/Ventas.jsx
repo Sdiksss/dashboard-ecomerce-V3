@@ -13,7 +13,7 @@ export default function Ventas() {
   const [periodo, setPeriodo] = useState('7d')
   const [ticketAbierto, setTicketAbierto] = useState(null)
 
-  const esVendedor = currentUser.rol === 'vendedor'
+  const esVendedor = currentUser.rol === 'vendedor' || currentUser.rol === 'seller'
   const base = useMemo(
     () => (esVendedor ? ventas.filter((v) => v.sellerId === currentUser.id) : ventas),
     [ventas, esVendedor, currentUser.id],

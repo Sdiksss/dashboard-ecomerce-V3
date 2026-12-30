@@ -32,8 +32,10 @@ function ProductoForm({ producto, onClose }) {
           costo: String(producto.costo),
           stock: String(producto.stock),
           minStock: String(producto.minStock),
+          description: producto.description || '',
           emoji: producto.emoji || '📦',
           imagenUrl: producto.imagenUrl || '',
+          imagenArchivo: null,
         }
       : {
           nombre: '',
@@ -43,8 +45,10 @@ function ProductoForm({ producto, onClose }) {
           costo: '',
           stock: '0',
           minStock: '5',
+          description: '',
           emoji: '📦',
           imagenUrl: '',
+          imagenArchivo: null,
         },
   )
   const [errores, setErrores] = useState({})
@@ -55,16 +59,23 @@ function ProductoForm({ producto, onClose }) {
     setErrores((e) => ({ ...e, [campo]: undefined }))
   }
 
-  // NUEVA FUNCIONALIDAD: Manejo de subida de imágenes vía FormData a POST /images
+  // Manejo de subida de imágenes vía FormData a POST /images
   const handleSeleccionarArchivo = async (e) => {
     const file = e.target.files?.[0]
     if (!file) return
 
+    // Para producto nuevo, guardar archivo y previsualización para subirlo junto al productId tras POST /products
+    if (!producto) {
+      const previewUrl = URL.createObjectURL(file)
+      setForm((f) => ({ ...f, imagenUrl: previewUrl, imagenArchivo: file }))
+      return
+    }
+
     setSubiendoImg(true)
     try {
-      const url = await subirImagen(file)
+      const url = await subirImagen(file, { productId: producto.id })
       if (url) {
-        set('imagenUrl', url)
+        setForm((f) => ({ ...f, imagenUrl: url, imagenArchivo: null }))
       }
     } catch (err) {
       console.warn('Error al subir imagen:', err)
@@ -137,6 +148,16 @@ function ProductoForm({ producto, onClose }) {
               autoFocus
             />
             {errores.nombre && <small className="field-error">{errores.nombre}</small>}
+          </label>
+
+          <label className="field field-full">
+            <span>Descripción</span>
+            <input
+              type="text"
+              value={form.description}
+              onChange={(e) => set('description', e.target.value)}
+              placeholder="Descripción breve para la tienda online"
+            />
           </label>
 
           <label className={`field ${errores.sku ? 'field-invalid' : ''}`}>
