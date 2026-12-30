@@ -11,7 +11,7 @@
  */
 
 export const API_BASE_URL =
-  import.meta.env.VITE_API_URL || 'https://backend-ecommerce-6e8l.onrender.com'
+  import.meta.env.VITE_API_URL || 'https://backend-ecommerce.pages.dev'
 
 const TOKEN_KEY = 'mercado_aurora_token'
 const USER_ROLE_KEY = 'mercado_aurora_role'
